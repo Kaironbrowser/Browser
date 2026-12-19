@@ -835,7 +835,7 @@ function isTrustedBrowserWebContents(wc) {
 function setupSessionPermissionHandlers(sess) {
   if (!sess) return;
   try {
-    // ── Permission Request Handler ─────────────────────────────
+    // ── Permission Request Handler ──────────────────────────────
     // Called when a web page requests a permission (camera, microphone, etc.).
     // Deny-by-default: only trusted chrome and explicitly allowed permissions
     // (clipboard, fullscreen) are granted.
@@ -871,7 +871,7 @@ function setupSessionPermissionHandlers(sess) {
       }
     });
 
-    // ── Permission Check Handler ───────────────────────────────
+    // ── Permission Check Handler ────────────────────────────────
     // Called when Chromium checks whether a permission is currently granted
     // (e.g. before calling navigator.permissions.query()). Uses the same
     // deny-by-default policy as the request handler.
@@ -3663,6 +3663,7 @@ function createWindow() {
     if (overlayWindow && !overlayWindow.isDestroyed()) {
       overlayWindow.close();
       overlayWindow = null;
+      overlayReady = false;
     }
     // Close every standalone "Open Link in New Window" window too. They are
     // not children of this window, so they would otherwise survive its close:
@@ -3919,6 +3920,7 @@ function ensureWindowVisible(win) {
 function createOverlayWindow() {
   if (!mainWindow || mainWindow.isDestroyed()) return;
   // Fresh window → never trust cached bounds from a previous overlay instance.
+  overlayReady = false;
   _lastOverlayBounds = null;
   _lastOverlaySuggestionBounds = null;
   overlayWindow = new BrowserWindow({
@@ -3949,6 +3951,7 @@ function createOverlayWindow() {
   // stale popup frame at an intermediate position.
   overlayWindow.loadFile(path.join(__dirname, '../renderer/overlay.html'), { query: getThemeQuery() })
     .then(() => {
+      overlayReady = true;
       overlayWindow.setIgnoreMouseEvents(true, { forward: true });
       updateOverlayBounds();
     })
@@ -4407,7 +4410,7 @@ async function reconfigureAdblocker() {
         try { contentBlockingRuntime = new ContentBlockingRuntime(adblockerService); } catch (e) { contentBlockingRuntime = null; }
       }
 
-      // Handle aggressive fallback blocking: 
+      // Handle aggressive fallback blocking:
       // Only activate fallback if native network blocking is NOT working
       if (adMode === 'aggressive') {
         if (adblockerService && adblockerService.networkAttached) {
@@ -4768,6 +4771,7 @@ ipcMain.handle('restart-app', (event) => {
   app.exit(0);
   return true;
 });
+
 
 ipcMain.on('layout-metrics', (event, metrics) => {
   if (!isTrustedIpcSender(event)) return;
@@ -5190,7 +5194,7 @@ app.whenReady().then(async () => {
   }
 
   installTelemetryRequestBlocker(session.defaultSession);
-  
+
   // Set app icon explicitly
   try {
     if (process.platform === 'darwin') {
@@ -5201,7 +5205,7 @@ app.whenReady().then(async () => {
   } catch (e) {
     console.warn('[main] Could not set app icon:', e);
   }
-  
+
   process.on('uncaughtException', (err) => logError('main-uncaughtException', err));
   process.on('unhandledRejection', (reason) => logError('main-unhandledRejection', reason));
 
@@ -5843,6 +5847,7 @@ app.whenReady().then(async () => {
     _lastOverlaySuggestionBounds = null;
     activeStarPopup = null;
     _lastStarPopupBounds = null;
+    activeDownloadsPanel = null;
     try { overlayWindow.webContents.send('overlay-hide'); } catch (e) { }
     try { overlayWindow.webContents.send('app-menu-hide'); } catch (e) { }
     try { overlayWindow.webContents.send('star-popup-hide'); } catch (e) { }
@@ -6053,11 +6058,13 @@ app.whenReady().then(async () => {
 
   // Initialize automatic updates (delayed check runs inside updater.js).
   try {
-    initUpdater({
-      onStateChange: (state) => {
-        broadcastUpdaterState(state);
-      },
-    });
+    if (typeof initUpdater === 'function') {
+      initUpdater({
+        onStateChange: (state) => {
+          broadcastUpdaterState(state);
+        },
+      });
+    }
   } catch (e) {
     logError('updater-init-failed', e);
   }

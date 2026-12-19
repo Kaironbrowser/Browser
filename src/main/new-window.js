@@ -929,6 +929,30 @@ function isNewWindowTabWebContents(wc) {
   return false;
 }
 
+function findNewWindowByTabWebContents(wc) {
+  if (!wc) return null;
+  for (const state of extraWindows.values()) {
+    for (const tab of state.tabs.values()) {
+      if (tab.view && tab.view.webContents === wc) return state;
+    }
+  }
+  return null;
+}
+
+function getNewWindowTabFavicon(webContents, origin) {
+  for (const state of extraWindows.values()) {
+    for (const tab of state.tabs.values()) {
+      if (tab.view && tab.view.webContents === webContents) {
+        if (origin) {
+          try { if (new URL(tab.url).origin !== new URL(origin).origin) return ''; } catch (e) { return ''; }
+        }
+        return typeof tab.favicon === 'string' ? tab.favicon : '';
+      }
+    }
+  }
+  return '';
+}
+
 function findNewWindowByChromeSender(sender) {
   for (const state of extraWindows.values()) {
     if (state.win && !state.win.isDestroyed() && state.win.webContents === sender) return state;
@@ -1058,6 +1082,13 @@ function registerNewWindowIpc() {
     }
   });
 
+  onChannel('nw-permission-response', (state, event, payload) => {
+    try {
+      const main = require('./main');
+      if (main.resolvePermissionRequest) main.resolvePermissionRequest(event, payload);
+    } catch (e) {}
+  });
+
   onChannel('nw-chrome-ui-focus', (state, event, focused) => {
     state.chromeUiFocused = focused === true;
   });
@@ -1108,6 +1139,7 @@ function registerNewWindowIpc() {
   // App menu
   onChannel('nw-show-app-menu', (state, event, payload) => {
     if (!state.overlay || state.overlay.isDestroyed()) return;
+    if (state.activePermissionPrompt) return;
     const rect = payload && payload.rect && typeof payload.rect === 'object' ? payload.rect : null;
     if (!rect || !Number.isFinite(rect.left) || !Number.isFinite(rect.bottom)) return;
 
@@ -1149,6 +1181,7 @@ function registerNewWindowIpc() {
   // Overlay suggestions
   onChannel('nw-show-overlay-suggestions', (state, event, payload) => {
     if (!state.overlay || state.overlay.isDestroyed()) return;
+    if (state.activePermissionPrompt) return;
     const { rect, items } = payload || {};
     let overlayPayload = payload;
     if (rect && items) {
@@ -1200,6 +1233,7 @@ function registerNewWindowIpc() {
   // Downloads panel
   onChannel('nw-show-downloads-panel', (state, event, payload) => {
     if (!state.overlay || state.overlay.isDestroyed()) return;
+    if (state.activePermissionPrompt) return;
     const rect = payload && payload.rect && typeof payload.rect === 'object' ? payload.rect : null;
     if (!rect || !Number.isFinite(rect.right) || !Number.isFinite(rect.bottom)) return;
 
@@ -1223,6 +1257,7 @@ function registerNewWindowIpc() {
   // Star popup
   onChannel('nw-show-star-popup', (state, event, payload) => {
     if (!state.overlay || state.overlay.isDestroyed()) return;
+    if (state.activePermissionPrompt) return;
     const rect = payload && payload.rect && typeof payload.rect === 'object' ? payload.rect : null;
     if (!rect || !Number.isFinite(rect.left) || !Number.isFinite(rect.bottom)) return;
 
@@ -1652,5 +1687,7 @@ module.exports = {
   isNewWindowChromeSender,
   isNewWindowOverlaySender,
   isNewWindowTabWebContents,
+  findNewWindowByTabWebContents,
+  getNewWindowTabFavicon,
   registerNewWindowIpc,
 };
