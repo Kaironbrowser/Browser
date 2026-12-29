@@ -321,6 +321,21 @@
     color: var(--text-tertiary);
     font-size: 12px;
   }
+
+  /* Adapt the existing page controls to narrow windows and side panels. */
+  @media (max-width: 700px) {
+    body { padding: 20px 18px; }
+    #header { flex-wrap: wrap; align-items: flex-start; gap: 12px; }
+    #header-left, #header-actions { min-width: 0; flex-wrap: wrap; }
+    #header-actions { max-width: 100%; }
+    #search-wrap { width: min(280px, 100%); min-width: 0; }
+  }
+  @media (max-width: 420px) {
+    body { padding: 14px 10px; }
+    #header-actions { width: 100%; }
+    #search-wrap { flex: 1 1 150px; }
+    #content { padding-right: 0; }
+  }
 </style>
 </head>
 <body>

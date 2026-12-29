@@ -755,6 +755,7 @@ function isTrustedIpcSender(event) {
  * to call IPC handlers without weakening isTrustedIpcSender for other handlers.
  */
 function isTabBrowserView(event) {
+  if (sidePanel && event?.sender === sidePanel.view.webContents && sidePanel.internal) return true;
   if (!event || !event.sender) return false;
   for (const tab of tabs.values()) {
     if (tab.view && tab.view.webContents === event.sender) return true;
@@ -3185,6 +3186,7 @@ function togglePinned(tabId) {
 }
 
 function switchToTab(tabId) {
+  closeSidePanel();
   if (!mainWindow || mainWindow.isDestroyed()) return false;
   const tab = tabs.get(tabId);
   if (!tab) return false;
@@ -3760,6 +3762,7 @@ function updateBounds() {
     tab.view.setBounds(bounds);
   }
 
+  updateSidePanelBounds();
   updateOverlayBounds();
 
   // Diagnostic-only verification (sync roundtrips) — dev builds only.
@@ -4516,6 +4519,129 @@ ipcMain.on('navigate-to-suggestion', (event, url) => {
   navigateTabToTarget(tab, target);
 });
 
+// The panel uses native views above the active page, bounded to its visible area.
+let sidePanel = null;
+let sidePanelRail = null;
+const sidePanelPages = new Map([
+  ['kairon://bookmarks', [BOOKMARKS_PAGE_FILE, 'Bookmarks']],
+  ['kairon://history', [HISTORY_PAGE_FILE, 'History']],
+  ['kairon://downloads', [DOWNLOAD_PAGE_FILE, 'Downloads']],
+]);
+
+function updateSidePanelBounds() {
+  if (!sidePanel || !mainWindow || mainWindow.isDestroyed()) return;
+  const [width, height] = mainWindow.getContentSize();
+  const right = sidePanelRail?.rightSide === true;
+  const anchor = Math.max(0, Math.min(width, sidePanelRail ? (right ? sidePanelRail.left : sidePanelRail.right) : 48));
+  const available = right ? anchor : width - anchor;
+  const edgeWidth = Math.min(6, available);
+  const w = Math.min(Math.max(0, available - edgeWidth), Math.max(Math.min(260, available - edgeWidth), sidePanel.width));
+  sidePanel.width = w;
+  sidePanel.right = right;
+  const left = right ? anchor - w : anchor;
+  const barHeight = Math.min(44, height);
+  sidePanel.header.setBounds({ x: left, y: 0, width: w, height: barHeight });
+  sidePanel.view.setBounds({ x: left, y: barHeight, width: w, height: height - barHeight });
+  sidePanel.edge.setBounds({ x: right ? left - edgeWidth : left + w, y: 0, width: edgeWidth, height });
+}
+
+function pointInSidePanel(x, y) {
+  if (!sidePanel || !Number.isFinite(x) || !Number.isFinite(y)) return false;
+  return [sidePanel.header, sidePanel.view, sidePanel.edge].some((view) => {
+    const b = view.getBounds();
+    return x >= b.x && x < b.x + b.width && y >= b.y && y < b.y + b.height;
+  });
+}
+
+function closeSidePanel(notify = true) {
+  if (!sidePanel) return;
+  const previous = sidePanel;
+  previous.removeOutsideListeners?.();
+  if (previous.watchedView && !previous.watchedView.isDestroyed()) previous.watchedView.send('side-panel-watch', false);
+  sidePanel = null;
+  for (const view of [previous.header, previous.view, previous.edge]) {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.removeBrowserView(view);
+    if (!view.webContents.isDestroyed()) view.webContents.close();
+  }
+  if (notify && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('side-panel-closed');
+}
+
+ipcMain.on('side-panel-open', (event, url) => {
+  if (!mainWindow || event.sender !== mainWindow.webContents || typeof url !== 'string') return;
+  const page = sidePanelPages.get(url);
+  let title = page?.[1];
+  if (!page) {
+    try {
+      if (!/^https?:$/.test(new URL(url).protocol)) return;
+      const host = new URL(url).hostname.replace(/^www\./i, '');
+      title = host.split('.')[0] || host;
+    } catch { return; }
+  }
+  closeSidePanel(false);
+  const preferences = { contextIsolation: true, nodeIntegration: false, sandbox: true, partition: 'persist:browser' };
+  const view = new BrowserView({ webPreferences: {
+    ...preferences, preload: path.join(__dirname, 'preload.js'),
+  } });
+  const header = new BrowserView({ webPreferences: preferences });
+  const edge = new BrowserView({ webPreferences: { ...preferences, preload: path.join(__dirname, 'preload.js') } });
+  edge.setBackgroundColor('#00000000');
+  sidePanel = { header, view, edge, url, width: 500, internal: !!page };
+  // Native views receive their own mouse events. Observe the underlying page
+  // and browser chrome so the original click can continue normally.
+  const activeView = getActiveTab()?.view?.webContents;
+  sidePanel.watchedView = activeView;
+  if (activeView && !activeView.isDestroyed()) activeView.send('side-panel-watch', true);
+  const chrome = mainWindow.webContents;
+  const onPageClick = (_, mouse) => {
+    if (mouse.type !== 'mouseDown') return;
+    const bounds = getActiveTab()?.view?.getBounds();
+    if (bounds && !pointInSidePanel(bounds.x + mouse.x, bounds.y + mouse.y)) closeSidePanel();
+  };
+  const onChromeClick = (_, mouse) => {
+    if (mouse.type !== 'mouseDown' || pointInSidePanel(mouse.x, mouse.y)) return;
+    if (sidePanelRail && mouse.x >= sidePanelRail.left && mouse.x < sidePanelRail.right) return;
+    closeSidePanel();
+  };
+  const resumeWatch = () => {
+    if (sidePanel?.watchedView === activeView && !activeView.isDestroyed()) activeView.send('side-panel-watch', true);
+  };
+  activeView?.on('did-finish-load', resumeWatch);
+  activeView?.on('before-mouse-event', onPageClick);
+  chrome.on('before-mouse-event', onChromeClick);
+  sidePanel.removeOutsideListeners = () => {
+    if (activeView && !activeView.isDestroyed()) {
+      activeView.removeListener('before-mouse-event', onPageClick);
+      activeView.removeListener('did-finish-load', resumeWatch);
+    }
+    if (!chrome.isDestroyed()) chrome.removeListener('before-mouse-event', onChromeClick);
+  };
+  mainWindow.addBrowserView(view);
+  mainWindow.addBrowserView(header);
+  mainWindow.addBrowserView(edge);
+  header.webContents.loadFile(path.join(__dirname, '../renderer/side-panel-title.html'), { query: { title } }).catch(() => {});
+  edge.webContents.loadFile(path.join(__dirname, '../renderer/side-panel-edge.html')).catch(() => {});
+  updateSidePanelBounds();
+  const panel = sidePanel;
+  const load = page ? view.webContents.loadFile(page[0], { query: getThemeQuery() }) : view.webContents.loadURL(url);
+  load.catch(() => { if (sidePanel === panel) closeSidePanel(); });
+});
+
+ipcMain.on('side-panel-outside', (event, point) => {
+  if (!sidePanel || event.sender !== sidePanel.watchedView || !point) return;
+  const bounds = getActiveTab()?.view?.getBounds();
+  if (bounds && !pointInSidePanel(bounds.x + point.x, bounds.y + point.y)) closeSidePanel();
+});
+
+ipcMain.on('side-panel-resize', (event, delta) => {
+  if (!sidePanel || event.sender !== sidePanel.edge.webContents || !Number.isFinite(delta)) return;
+  sidePanel.width += sidePanel.right ? -delta : delta;
+  updateSidePanelBounds();
+});
+
+ipcMain.on('side-panel-close', (event) => {
+  if (mainWindow && (event.sender === mainWindow.webContents || event.sender === sidePanel?.view.webContents)) closeSidePanel();
+});
+
 ipcMain.on('navigate', (event, url) => {
   if (!isTrustedIpcSender(event)) return;
   const tab = getActiveTab();
@@ -4776,6 +4902,9 @@ ipcMain.handle('restart-app', (event) => {
 ipcMain.on('layout-metrics', (event, metrics) => {
   if (!isTrustedIpcSender(event)) return;
   if (!metrics || typeof metrics !== 'object') return;
+  if (metrics.sideRail && Number.isFinite(metrics.sideRail.left) && Number.isFinite(metrics.sideRail.right)) {
+    sidePanelRail = { left: metrics.sideRail.left, right: metrics.sideRail.right, rightSide: metrics.sideRailRight === true };
+  }
   const x = Math.round(metrics.x);
   const y = Math.round(metrics.y);
   const width = Math.round(metrics.width);

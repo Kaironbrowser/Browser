@@ -120,7 +120,10 @@ function _measureLayout() {
   if (!centerCol || !statusStrip) return null;
 	  const centerRect = centerCol.getBoundingClientRect();
 	  const statusRect  = statusStrip.getBoundingClientRect();
+  const railRect = document.getElementById('side-rail')?.getBoundingClientRect();
   return {
+    sideRail: railRect ? { left: Math.round(railRect.left), right: Math.round(railRect.right) } : null,
+    sideRailRight: document.body.dataset.sideRailPosition === 'right',
     x:      Math.round(centerRect.left),
     y:      Math.round(statusRect.bottom),
     width:  Math.round(centerRect.width),

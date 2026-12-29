@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Panel title</title>
+<style>
+html, body { margin: 0; width: 100%; height: 100%; background: #000000; }
+body { display: flex; align-items: center; box-sizing: border-box; padding: 0 16px; color: #eef0f8; font: 600 14px system-ui, sans-serif; }
+span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+</style>
+</head>
+<body>
+<span id="title"></span>
+<script>
+document.getElementById('title').textContent = new URLSearchParams(location.search).get('title') || '';
+</script>
+</body>
+</html>

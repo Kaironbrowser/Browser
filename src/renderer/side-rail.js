@@ -25,14 +25,16 @@ export function initSideRail(kairon, tabStore, onLayoutChange) {
   const toggle = document.getElementById('btn-toggle-side-rail');
   if (!rail || !itemsEl || !sitesEl) return;
   let currentUrl = '';
+  let panelUrl = '';
   let settings = { ...DEFAULT_SETTINGS };
   const itemById = new Map(ITEMS.map((item) => [item.id, item]));
   const isInternal = (url) => typeof url === 'string' && url.toLowerCase().startsWith('kairon://');
-  const isActive = (item) => currentUrl.toLowerCase() === item.url || (item.id === 'settings' && currentUrl.toLowerCase().startsWith('kairon://settings/'));
+  const isActive = (item) => panelUrl ? panelUrl === item.url : currentUrl.toLowerCase() === item.url || (item.id === 'settings' && currentUrl.toLowerCase().startsWith('kairon://settings/'));
   const orderedItems = () => { const order = Array.isArray(settings.order) ? settings.order : DEFAULT_SETTINGS.order; const visible = new Set(Array.isArray(settings.visibleItems) ? settings.visibleItems : DEFAULT_SETTINGS.visibleItems); return [...order, ...ITEMS.map((item) => item.id)].filter((id, index, list) => list.indexOf(id) === index && visible.has(id) && itemById.has(id)).map((id) => itemById.get(id)); };
 
   function applySettings() {
     const enabled = settings.enabled !== false;
+    if (!enabled && panelUrl) { panelUrl = ''; kairon.closeSidePanel(); }
     rail.hidden = false;
     rail.dataset.sideRailState = enabled ? 'on' : 'off';
     document.body.dataset.sideRail = enabled ? 'on' : 'off';
@@ -48,12 +50,21 @@ export function initSideRail(kairon, tabStore, onLayoutChange) {
     if (Object.keys(configPatch).length) kairon.updateFeatureConfig(FEATURE_ID, configPatch).catch(() => {});
     applySettings(); render();
   }
-  function navigate(url) { currentUrl = url || ''; render(); kairon.navigate(url); }
+  function navigate(url) {
+    if (url === 'kairon://home' || url === 'kairon://settings') {
+      panelUrl = ''; kairon.closeSidePanel(); kairon.navigate(url); render(); return;
+    }
+    panelUrl = panelUrl === url ? '' : url;
+    if (panelUrl) kairon.openSidePanel(panelUrl);
+    else kairon.closeSidePanel();
+    render();
+  }
+  kairon.onSidePanelClosed(() => { panelUrl = ''; render(); });
   function render() {
     itemsEl.innerHTML = orderedItems().map((item) => `<button class="side-rail-btn${isActive(item) ? ' active' : ''}" type="button" data-side-url="${item.url}" title="${item.label}" aria-label="${item.label}" aria-current="${isActive(item) ? 'page' : 'false'}"><svg viewBox="0 0 16 16" aria-hidden="true">${item.icon}</svg></button>`).join('');
     sitesEl.hidden = settings.showCustomSites === false;
     pin.hidden = settings.showCustomSites === false;
-    sitesEl.innerHTML = readSites().map((site) => { const name = escapeHtml(site.name || site.url); const favicon = safeFavicon(site.favicon); return `<button class="side-rail-site${canonical(currentUrl) === canonical(site.url) ? ' active' : ''}" type="button" data-side-site="${encodeURIComponent(site.url)}" title="${name}\nRight-click to unpin" aria-label="${name}">${favicon ? `<img src="${favicon}" alt="" aria-hidden="true">` : '<span aria-hidden="true">•</span>'}</button>`; }).join('');
+    sitesEl.innerHTML = readSites().map((site) => { const name = escapeHtml(site.name || site.url); const favicon = safeFavicon(site.favicon); return `<button class="side-rail-site${canonical(panelUrl || currentUrl) === canonical(site.url) ? ' active' : ''}" type="button" data-side-site="${encodeURIComponent(site.url)}" title="${name}\nRight-click to unpin" aria-label="${name}">${favicon ? `<img src="${favicon}" alt="" aria-hidden="true">` : '<span aria-hidden="true">•</span>'}</button>`; }).join('');
   }
 
   itemsEl.addEventListener('click', (e) => { const b = e.target.closest('[data-side-url]'); if (b) navigate(b.dataset.sideUrl); });

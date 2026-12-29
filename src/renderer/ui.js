@@ -183,8 +183,6 @@ export function createUiController(kairon, store, onLayoutChange) {
     setTimeout(_reanchorAppMenu, 380);
     setTimeout(_reanchorStarPopup, 60);
     setTimeout(_reanchorStarPopup, 380);
-    setTimeout(_reanchorPermissionPrompt, 60);
-    setTimeout(_reanchorPermissionPrompt, 380);
     setTimeout(() => document.body.classList.remove('layout-animating'), 360);
   }
 
@@ -529,7 +527,6 @@ export function createUiController(kairon, store, onLayoutChange) {
     // bar feel instant).
     if (wasOpen !== _bookmarksBarOpen) {
       if (typeof onLayoutChange === 'function') onLayoutChange();
-      _reanchorPermissionPrompt();
     }
   }
 
@@ -1850,22 +1847,12 @@ export function createUiController(kairon, store, onLayoutChange) {
   }
 
   // ── EVENT BINDING ───────────────────────────────────────────
-
-  let permissionQueue = [];
-  let currentPermissionRequest = null;
-  let _lastPermissionAnchorKey = '';
-
-  // The prompt is anchored to the shield glyph only. The shield is the visual
-  // source of truth for permission prompt placement. If the shield cannot be
   function bindEvents() {
 
     btnCollapseRail.addEventListener('click', () => {
       _setRailCollapsed(leftRail.dataset.collapsed !== 'true');
       setTimeout(_reanchorDownloadsPanel, 60);
       setTimeout(_reanchorAppMenu, 60);
-      setTimeout(_reanchorPermissionPrompt, 0);
-      setTimeout(_reanchorPermissionPrompt, 60);
-      setTimeout(_reanchorPermissionPrompt, 300);
     });
 
     const btnHistory = document.getElementById('btn-open-history');
@@ -2192,7 +2179,6 @@ export function createUiController(kairon, store, onLayoutChange) {
       _reanchorDownloadsPanel();
       _reanchorAppMenu();
       _reanchorStarPopup();
-      _reanchorPermissionPrompt();
     });
 
     kairon.onDownloadsUpdated((list) => {
@@ -2277,39 +2263,6 @@ export function createUiController(kairon, store, onLayoutChange) {
       });
     }
 
-    if (kairon && typeof kairon.onPermissionRequestShow === 'function') {
-      kairon.onPermissionRequestShow((req) => {
-        if (!req || !req.requestId) return;
-        if (currentPermissionRequest && currentPermissionRequest.requestId === req.requestId) return;
-        if (permissionQueue.some((item) => item.requestId === req.requestId)) return;
-
-        permissionQueue.push(req);
-        _showNextPermissionRequest();
-      });
-    }
-
-    if (kairon && typeof kairon.onPermissionRequestCancel === 'function') {
-      kairon.onPermissionRequestCancel((payload) => {
-        const reqId = payload?.requestId;
-        if (!reqId) return;
-        if (currentPermissionRequest && currentPermissionRequest.requestId === reqId) {
-          _dismissCurrentPermissionRequest();
-        } else {
-          permissionQueue = permissionQueue.filter((item) => item.requestId !== reqId);
-        }
-      });
-    }
-
-    if (kairon && typeof kairon.onPermissionPromptDecision === 'function') {
-      kairon.onPermissionPromptDecision((payload) => {
-        const reqId = payload?.requestId;
-        const decision = payload?.decision;
-        if (!reqId || (decision !== 'allow' && decision !== 'block')) return;
-        if (!currentPermissionRequest || currentPermissionRequest.requestId !== reqId) return;
-        _respondPermission(decision);
-      });
-    }
-
   }
 
   return {
@@ -2321,7 +2274,6 @@ export function createUiController(kairon, store, onLayoutChange) {
     onAdblockEvent,
     onNavigationInvalid,
     setTabPosition,
-    reanchorPermissionPrompt: _reanchorPermissionPrompt,
     get tabPosition() { return tabPosition; }
   };
 }

@@ -94,7 +94,15 @@ async function shouldRunBlockingScripts() {
   } catch (e) {}
 })();
 
+// Watch clicks in the tab document while a side panel is open.
+let sidePanelWatch = false;
+ipcRenderer.on('side-panel-watch', (_, enabled) => { sidePanelWatch = enabled === true; });
+window.addEventListener('pointerdown', (event) => {
+  if (sidePanelWatch) ipcRenderer.send('side-panel-outside', { x: event.clientX, y: event.clientY });
+}, true);
+
 const SEND_CHANNELS = new Set([
+  'side-panel-open', 'side-panel-close', 'side-panel-resize',
   'navigate',
   'go-back',
   'go-forward',
@@ -195,6 +203,7 @@ const INVOKE_CHANNELS = new Set([
   'brave-suggestions',
 ]);
 const RECEIVE_CHANNELS = new Set([
+  'side-panel-closed', 'side-panel-title',
   'url-changed',
   'title-changed',
   'loading',
@@ -353,6 +362,11 @@ function on(channel, callback) {
 }
 
 const api = {
+  resizeSidePanel: (delta) => send('side-panel-resize', delta),
+  openSidePanel: (url) => send('side-panel-open', url),
+  closeSidePanel: () => send('side-panel-close'),
+  onSidePanelClosed: (cb) => on('side-panel-closed', cb),
+  onSidePanelTitle: (cb) => on('side-panel-title', cb),
   navigate: (url) => send('navigate', url),
   goBack: () => send('go-back'),
   goForward: () => send('go-forward'),
